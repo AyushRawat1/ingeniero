@@ -24,15 +24,20 @@ def _safe_path(relative_path: str, workspace_path: str) -> str:
 
 # ── Tool implementations ──────────────────────────────────────────────────────
 
-def read_file(path: str, workspace_path: str) -> str:
+def read_file(path: str, workspace_path: str, line: int = 1, count: int = 0, **kwargs) -> str:
     try:
         full = _safe_path(path, workspace_path)
         with open(full, "r", encoding="utf-8", errors="replace") as f:
             content = f.read()
-        lines = content.splitlines()
-        # Return with line numbers so Claude can reference specific lines
-        numbered = "\n".join(f"{i+1:4d} | {line}" for i, line in enumerate(lines))
-        return f"=== {path} ({len(lines)} lines) ===\n{numbered}"
+        all_lines = content.splitlines()
+        total = len(all_lines)
+        # Apply line/count slicing if requested
+        start = max(0, line - 1)
+        end = (start + count) if count > 0 else total
+        selected = all_lines[start:end]
+        numbered = "\n".join(f"{start+i+1:4d} | {l}" for i, l in enumerate(selected))
+        header = f"=== {path} (lines {start+1}-{min(end,total)} of {total}) ==="
+        return f"{header}\n{numbered}"
     except FileNotFoundError:
         return f"ERROR: File not found: {path}"
     except ValueError as e:
@@ -207,13 +212,23 @@ def dispatch(tool_name: str, tool_input: dict, workspace_path: str) -> str:
 TOOL_SCHEMAS = [
     {
         "name": "read_file",
-        "description": "Read the contents of a file in the repository. Returns the file contents with line numbers.",
+        "description": "Read the contents of a file in the repository. Returns the file contents with line numbers. Use line and count to read a specific range.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "path": {
                     "type": "string",
                     "description": "Relative path to the file from the repo root"
+                },
+                "line": {
+                    "type": "integer",
+                    "description": "Starting line number (1-based). Defaults to 1.",
+                    "default": 1
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Number of lines to read. Defaults to 0 (read all).",
+                    "default": 0
                 }
             },
             "required": ["path"]
